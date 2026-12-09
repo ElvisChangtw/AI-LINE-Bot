@@ -15,6 +15,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -103,8 +104,15 @@ public class YouTubeWatcher {
     }
 
     private Attempt watch(String videoId) {
+        long deadline = System.nanoTime() + props.totalTimeout().toNanos();
         for (String model : props.models()) {
-            Attempt attempt = watch(videoId, model);
+            Duration left = Duration.ofNanos(deadline - System.nanoTime());
+            if (left.isNegative() || left.isZero()) {
+                log.warn("youtube watch gave up reason=total_timeout");
+                break;
+            }
+            Duration timeout = left.compareTo(props.requestTimeout()) < 0 ? left : props.requestTimeout();
+            Attempt attempt = watch(videoId, model, timeout);
             if (!attempt.tryNextModel()) {
                 return attempt;
             }
@@ -112,14 +120,14 @@ public class YouTubeWatcher {
         return Attempt.UNANSWERED;
     }
 
-    private Attempt watch(String videoId, String model) {
+    private Attempt watch(String videoId, String model, Duration timeout) {
         HttpResponse<String> response;
         try {
-            response = http.send(request(videoId, model), HttpResponse.BodyHandlers.ofString());
+            response = http.send(request(videoId, model, timeout), HttpResponse.BodyHandlers.ofString());
         } catch (IOException e) {
             spending.record(clock.millis(), estimatedCostMicroUsd());
             log.warn("youtube watch failed model={} cause={}", model, e.getClass().getSimpleName());
-            return Attempt.UNANSWERED;
+            return Attempt.MODEL_UNAVAILABLE;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return Attempt.UNANSWERED;
@@ -152,7 +160,7 @@ public class YouTubeWatcher {
                 / MICROS_PER_MILLION_TOKENS;
     }
 
-    private HttpRequest request(String videoId, String model) throws IOException {
+    private HttpRequest request(String videoId, String model, Duration timeout) throws IOException {
         Map<String, Object> video = Map.of(
                 "fileData", Map.of("fileUri", YouTubeLinks.watchUrl(videoId)),
                 "videoMetadata", Map.of("endOffset", props.maxClip().toSeconds() + "s"));
@@ -162,7 +170,7 @@ public class YouTubeWatcher {
                         "maxOutputTokens", props.maxOutputTokens(),
                         "mediaResolution", "MEDIA_RESOLUTION_LOW"));
         return HttpRequest.newBuilder(URI.create(props.baseUrl() + "/models/" + model + ":generateContent"))
-                .timeout(props.requestTimeout())
+                .timeout(timeout)
                 .header("Content-Type", "application/json")
                 .header("x-goog-api-key", props.apiKey())
                 .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body)))

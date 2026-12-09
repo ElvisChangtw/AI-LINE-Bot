@@ -61,9 +61,14 @@ class YouTubeWatcherTest {
     }
 
     private YouTubeWatcher watcher(String apiKey, String... models) {
+        return watcher(Duration.ofSeconds(10), apiKey, models);
+    }
+
+    private YouTubeWatcher watcher(Duration totalTimeout, String apiKey, String... models) {
         GeminiProperties props = new GeminiProperties(apiKey, gemini.baseUrl(),
                 models.length == 0 ? List.of("gemini-test") : List.of(models), Duration.ofMinutes(10),
-                Duration.ofSeconds(1), 300_000, 2_500_000, 4096, Duration.ofDays(7), Duration.ofMinutes(30), Duration.ofSeconds(1));
+                Duration.ofSeconds(1), totalTimeout, 300_000, 2_500_000, 4096, Duration.ofDays(7), Duration.ofMinutes(30),
+                Duration.ofSeconds(1));
         return new YouTubeWatcher(props, summaries, usageGuard, spending, clock);
     }
 
@@ -140,7 +145,7 @@ class YouTubeWatcherTest {
     }
 
     @Test
-    void movesToTheNextModelOnlyWhenAModelIsBusyGoneOrLimited() {
+    void movesToTheNextModelWhenOneIsBusyGoneLimitedOrSlow() {
         gemini.stubFor(post(urlEqualTo("/models/busy:generateContent")).willReturn(aResponse().withStatus(503)));
         gemini.stubFor(post(urlEqualTo("/models/retired:generateContent")).willReturn(aResponse().withStatus(404)));
         gemini.stubFor(post(urlEqualTo("/models/limited:generateContent")).willReturn(aResponse().withStatus(429)));
@@ -151,16 +156,28 @@ class YouTubeWatcherTest {
 
         assertThat(watcher("k", "busy", "retired", "limited", "gemini-test").summary("aaaaaaaaaaa")).contains("講者說");
         assertThat(watcher("k", "refuses", "gemini-test").summary("bbbbbbbbbbb")).as("the video itself was refused").isEmpty();
-        assertThat(watcher("k", "slow", "gemini-test").summary("ccccccccccc")).as("no time left for another model").isEmpty();
+        assertThat(watcher("k", "slow", "gemini-test").summary("ccccccccccc")).contains("講者說");
         assertThat(watcher("k", "busy", "limited").summary("ddddddddddd")).isEmpty();
 
-        assertThat(gemini.findAll(postRequestedFor(urlEqualTo(PATH)))).hasSize(1);
+        assertThat(gemini.findAll(postRequestedFor(urlEqualTo(PATH)))).hasSize(2);
         verify(summaries).save("aaaaaaaaaaa", "講者說", NOW, TTL_START);
         verify(summaries).save("bbbbbbbbbbb", "", NOW, TTL_START);
-        verify(summaries, never()).save(eq("ccccccccccc"), anyString(), anyLong(), anyLong());
+        verify(summaries).save("ccccccccccc", "講者說", NOW, TTL_START);
         verify(summaries, never()).save(eq("ddddddddddd"), anyString(), anyLong(), anyLong());
         verify(spending).record(NOW, ESTIMATE);
-        verify(spending).record(NOW, 0L);
+        verify(spending, times(2)).record(NOW, 0L);
         verifyNoMoreInteractions(spending);
+    }
+
+    @Test
+    void stopsTryingModelsOnceTheTotalTimeIsUsedUp() {
+        gemini.stubFor(post(urlEqualTo("/models/slow:generateContent")).willReturn(okJson("{}").withFixedDelay(2_000)));
+        gemini.stubFor(post(urlEqualTo(PATH)).willReturn(okJson("""
+                {"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"講者說"}]}}]}""")));
+
+        assertThat(watcher(Duration.ofSeconds(1), "k", "slow", "gemini-test").summary("aaaaaaaaaaa")).isEmpty();
+
+        assertThat(gemini.findAll(postRequestedFor(urlEqualTo(PATH)))).isEmpty();
+        verify(summaries, never()).save(anyString(), anyString(), anyLong(), anyLong());
     }
 }

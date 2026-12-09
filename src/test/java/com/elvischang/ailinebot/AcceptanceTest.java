@@ -91,6 +91,7 @@ class AcceptanceTest extends IntegrationTestSupport {
     @Test
     void twoMessagesArrivingTogetherDeliverAWaitingResultOnce() throws Exception {
         stubReplyOk("900");
+        refusePushes();
         factChecks.behave(m -> {
             clock.advance(Duration.ofSeconds(60));
             return "SLOW";

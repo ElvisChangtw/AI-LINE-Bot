@@ -31,8 +31,9 @@ class FactCheckSetupTest extends IntegrationTestSupport {
         assertThat(props.baseUrl()).endsWith("/v1");
         assertThat(props.dailyLimitMicroUsd()).isEqualTo(2_000_000L);
         assertThat(props.cacheTtl()).isEqualTo(Duration.ofHours(24));
-        assertThat(gemini.models()).containsExactly("gemini-3-flash-preview", "gemini-3.8-flash");
-        assertThat(gemini.requestTimeout()).isEqualTo(Duration.ofSeconds(70));
+        assertThat(gemini.models()).containsExactly("gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-3.1-flash-lite");
+        assertThat(gemini.requestTimeout()).isEqualTo(Duration.ofSeconds(75));
+        assertThat(gemini.totalTimeout()).isEqualTo(Duration.ofSeconds(150));
     }
 
     @Test

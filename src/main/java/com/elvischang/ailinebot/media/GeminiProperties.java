@@ -13,6 +13,7 @@ public record GeminiProperties(
         List<String> models,
         Duration maxClip,
         Duration requestTimeout,
+        Duration totalTimeout,
         long inputMicroUsdPerMillion,
         long outputMicroUsdPerMillion,
         int maxOutputTokens,

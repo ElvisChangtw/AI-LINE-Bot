@@ -29,7 +29,8 @@ class GeminiLiveSpikeTest {
         UsageGuard guard = mock(UsageGuard.class);
         when(guard.allows(anyLong())).thenReturn(true);
         GeminiProperties props = new GeminiProperties(key, "https://generativelanguage.googleapis.com/v1beta",
-                List.of("gemini-3-flash-preview", "gemini-3.8-flash"), Duration.ofMinutes(10), Duration.ofSeconds(90), 750_000, 3_750_000, 8192,
+                List.of("gemini-3.5-flash-lite", "gemini-3-flash-preview"), Duration.ofMinutes(10), Duration.ofSeconds(75),
+                Duration.ofSeconds(150), 750_000, 3_750_000, 8192,
                 Duration.ofDays(7), Duration.ofMinutes(30), Duration.ofSeconds(5));
         YouTubeWatcher watcher = new YouTubeWatcher(props, summaries, guard, mock(SpendRepository.class),
                 java.time.Clock.systemUTC());

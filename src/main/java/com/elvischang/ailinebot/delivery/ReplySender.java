@@ -13,6 +13,7 @@ import com.elvischang.ailinebot.store.MediaStatus;
 import com.elvischang.ailinebot.store.SendState;
 import com.linecorp.bot.messaging.model.ImageMessage;
 import com.linecorp.bot.messaging.model.Message;
+import com.linecorp.bot.messaging.model.PushMessageRequest;
 import com.linecorp.bot.messaging.model.ReplyMessageRequest;
 import com.linecorp.bot.messaging.model.SentMessage;
 import com.linecorp.bot.messaging.model.TextMessage;
@@ -21,17 +22,20 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 
 @Component
 public class ReplySender {
 
     private static final Logger log = LoggerFactory.getLogger(ReplySender.class);
     private static final Set<JobStatus> FINISHED = EnumSet.of(JobStatus.DONE, JobStatus.FAILED);
+    private static final int BAD_REQUEST = 400;
 
     private final JobRepository jobs;
     private final MaterialRepository materials;
@@ -64,9 +68,7 @@ public class ReplySender {
         }
         long now = clock.millis();
         if (carrier.replyToken() == null || now >= carrier.receivedAt() + props.replyDeadline().toMillis()) {
-            toWaiting(carrier, deliverables, now);
-            log.info("delivery jobId={} groupHash={} results={} outcome=WAITING_NEXT",
-                    carrier.id(), Hashes.shortHash(carrier.groupId()), deliverables.size());
+            push(carrier, deliverables, allIds, now);
             return;
         }
         List<Message> quoted = messages(carrier, deliverables, true);
@@ -81,12 +83,54 @@ public class ReplySender {
                 jobs.setSendState(allIds, SendState.REPLIED);
                 recordBotReplies(carrier.groupId(), outcome.sentMessages(), quoted, deliverables, now);
             }
-            case REJECTED -> toWaiting(carrier, deliverables, now);
+            case REJECTED -> {
+                push(carrier, deliverables, allIds, now);
+                return;
+            }
             case UNKNOWN -> jobs.setSendState(allIds, SendState.UNKNOWN);
         }
         log.info("delivery jobId={} kind={} groupHash={} results={} waitMs={} outcome={}",
                 carrier.id(), carrier.kind(), Hashes.shortHash(carrier.groupId()), deliverables.size(),
                 now - carrier.receivedAt(), outcome.status());
+    }
+
+    // A result that can no longer be a reply is pushed; only if LINE refuses it does it wait for the next message.
+    private void push(Job carrier, List<Job> deliverables, List<String> allIds, long now) {
+        if (isJoinNotice(carrier)) {
+            toWaiting(carrier, deliverables, now);
+            return;
+        }
+        List<Message> quoted = messages(carrier, deliverables, true);
+        List<Message> sent = quoted;
+        jobs.setSendState(allIds, SendState.SENDING_REPLY);
+        LineReplyClient.ReplyResult outcome = push(carrier, quoted, "quoted");
+        // Only a bad request can be the quote's fault; a 429 (monthly limit) would refuse the unquoted copy too.
+        if (outcome.httpCode() == BAD_REQUEST && hasQuote(deliverables)) {
+            sent = messages(carrier, deliverables, false);
+            outcome = push(carrier, sent, "unquoted");
+        }
+        switch (outcome.status()) {
+            case SENT -> {
+                jobs.setSendState(allIds, SendState.REPLIED);
+                recordBotReplies(carrier.groupId(), outcome.sentMessages(), sent, deliverables, now);
+            }
+            case REJECTED -> toWaiting(carrier, deliverables, now);
+            case UNKNOWN -> jobs.setSendState(allIds, SendState.UNKNOWN);
+        }
+        log.info("delivery jobId={} kind={} groupHash={} results={} waitMs={} outcome=PUSH_{}",
+                carrier.id(), carrier.kind(), Hashes.shortHash(carrier.groupId()), deliverables.size(),
+                now - carrier.receivedAt(), outcome.status());
+    }
+
+    private LineReplyClient.ReplyResult push(Job carrier, List<Message> messages, String variant) {
+        String retryKey = UUID.nameUUIDFromBytes(("push:" + carrier.id() + ":" + variant).getBytes(StandardCharsets.UTF_8))
+                .toString();
+        LineReplyClient.ReplyResult result = client.push(
+                new PushMessageRequest(carrier.groupId(), messages, false, null), retryKey);
+        if (result.status() != LineReplyClient.Status.SENT) {
+            log.warn("push not accepted jobId={} status={} code={}", carrier.id(), result.status(), result.httpCode());
+        }
+        return result;
     }
 
     private List<Job> deliverables(Job carrier) {

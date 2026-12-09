@@ -245,6 +245,7 @@ class JobFlowTest extends IntegrationTestSupport {
     @Test
     void slowResultRidesTheNextPlainMessage() throws Exception {
         stubReplyOk("900");
+        refusePushes();
         factChecks.behave(m -> {
             clock.advance(Duration.ofSeconds(60));
             return "SLOW " + m.messageId();
@@ -267,6 +268,7 @@ class JobFlowTest extends IntegrationTestSupport {
     @Test
     void nextMentionRepliesWithItsOwnAnswerAndTheWaitingOne() throws Exception {
         stubReplyOk("900");
+        refusePushes();
         postWebhook(body(groupText("e1", "Cg1", "97", "第一則"), groupText("e2", "Cg1", "99", "第二則")));
         factChecks.behave(m -> {
             clock.advance(Duration.ofSeconds(60));

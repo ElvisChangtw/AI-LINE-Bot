@@ -43,7 +43,7 @@ bot:
   waiting-ttl: 24h
   recent-window: 30m
   conversation-messages: 20
-  job-lease: 5m
+  job-lease: 10m
   job-max-attempts: 3
   stale-after: 30s
   media-dir: ${BOT_MEDIA_DIR:/data/media}
@@ -58,13 +58,16 @@ bot:
 gemini:
   api-key: ${GEMINI_API_KEY:}
   base-url: https://generativelanguage.googleapis.com/v1beta
-  # Tried in order; the next one only when a model is overloaded, retired or rate-limited.
+  # Tried in order; the next one when a model is overloaded, retired, rate-limited or too slow.
+  # 3.5-flash-lite measured 5-27s and caught spoken claims; 3-flash-preview's free per-minute token quota is small.
   models:
+    - gemini-3.5-flash-lite
     - gemini-3-flash-preview
-    - gemini-3.8-flash
+    - gemini-3.1-flash-lite
   max-clip: 10m
-  # Free-tier calls measured 15-20s for Shorts and 20-68s for long videos; the job lease (5m) covers two models.
-  request-timeout: 70s
+  # Calls that succeeded returned within 68s; a late answer is pushed, and two passes stay under bot.job-lease.
+  request-timeout: 75s
+  total-timeout: 150s
   connect-timeout: 5s
   input-micro-usd-per-million: 750000
   output-micro-usd-per-million: 3750000

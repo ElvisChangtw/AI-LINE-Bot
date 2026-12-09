@@ -18,7 +18,7 @@
 - 群組成員引用一則素材再 @ bot，bot 在一則訊息內回覆結論、理由、來源；如果有寫提問，回覆會針對提問的重點。
 - 群組成員直接 @ bot 問問題，bot 上網查資料後簡短回答。健康、錢、法規、補助、即時資訊這類高風險題目，查不到可靠來源就不回答內容。
 - 沒被 @ 的訊息，bot 不呼叫模型，也不回應它的內容。唯一例外：有來不及即時送出的查證結果時，會趁這則訊息的 reply token 送出（§7）。
-- 完全不用 push，LINE 不產生任何費用。
+- ~~完全不用 push，LINE 不產生任何費用。~~ 2026-12-09 使用者改口：來不及 reply 的結果改用 push（見下方送出規則的更正）。
 - 來源網址一定來自實際的搜尋結果，不編造。
 - 查不到就說查不到，不硬判成錯。
 - 重啟、部署、LINE 重送都不會造成漏回或重複回覆（例外見 §7 的 UNKNOWN）。
@@ -33,7 +33,7 @@
 | 持久化 | SQLite，單一檔案掛 docker volume |
 | 背景工作 | 單一 Spring Boot：寫入後由 `AFTER_COMMIT` event 立刻執行，DB 的 job 列當作恢復紀錄，另加低頻補救掃描 |
 | reply 送出結果不明 | 不補送，記 `UNKNOWN`。寧可偶爾沒回，也不要重複 |
-| 來不及即時 reply 的結果 | 不用 push（按群組人數計費）。存成待送，等同群組下一則訊息進來時，用它的 reply token 送出 |
+| 來不及即時 reply 的結果 | 2026-12-09 起改用 push（`X-Line-Retry-Key` 防重複）；LINE 拒收（例如 429 月額度用完）才存成待送，等同群組下一則訊息進來時用它的 reply token 送出 |
 | 政治內容 | 被 @ 就查；只查可查證的事實，立場標成「看法」；不加「不用再轉傳」 |
 | 語音 | 第一階段只修 gate（不再自動轉錄回覆）；引用語音回「之後才支援」 |
 | CI/CD | GitHub Actions → ECR → SSM Run Command 部署到 Lightsail，health check 失敗自動 rollback |
@@ -216,7 +216,7 @@ WHERE id=:id AND status='PENDING';
 - lease 3 分鐘。超過 lease 的 RUNNING：`send_state = NOT_SENT` 就放回 PENDING；`attempts ≥ 3` 就標 FAILED。
 - 結果先寫進 `result_text` 再送出。重跑時有結果就直接送，不再呼叫模型。
 
-送出規則（**只用 reply，完全不用 push**）：
+送出規則（原本 **只用 reply，完全不用 push**；2026-12-09 更正：超過 reply 期限或 reply 被 4xx 拒絕的結果改用 push。retry key 由 carrier job id 推出，5xx／逾時用同一把 key 重送一次，409 視為已送出，其他 4xx（含 429 月額度）才退回待送；reply 結果不明（UNKNOWN）時不 push；入群歡迎訊息照舊不 push、直接 EXPIRED。實測家庭群組 4 人、測試群組 1 人，免費 200 則 / 月約可 push 家庭群組 50 次。YouTube 改先用 `gemini-3.5-flash-lite`（實測 5–27 秒、聽得出 Podcast 裡講的內容），依序換 `gemini-3-flash-preview`、`gemini-3.1-flash-lite`；逾時也換下一個，單次 75 秒、總共 150 秒；job lease 5→10 分鐘，涵蓋兩輪查證）：
 
 LINE 的 push 按群組人數計費（10 人群組 push 一次算 10 則，台灣輕用量方案每月免費 200 則），reply 不計費。群組裡每一則訊息都帶自己的 reply token，所以來不及即時回的結果，就等群組下一則訊息進來時，用那則的 token 送出。
 
@@ -569,7 +569,7 @@ infra/host/deploy.sh <sha>     記下目前 tag → pull → up -d → 90 秒內
 | 兩則訊息同時進來 | 整合：同一筆待送只被認領、送出一次 |
 | 待送過期 | 單元：超過 24 小時 → EXPIRED，不送 |
 | reply 結果不明 | 單元：逾時 → UNKNOWN，不補送 |
-| 整個系統不呼叫 push | 整合：所有測試結束後，WireMock 的 push endpoint 呼叫次數為 0 |
+| 只有來不及 reply 的結果才 push | 整合：所有測試結束後，multicast／broadcast／narrowcast 為 0；push 只出現在宣告 `pushExpected` 的測試 |
 | 媒體過期、下載失敗、來源不足 | 整合：blob 404／超過大小；`CitationFilter` 全丟光 → 證據不足 |
 | 正確／錯誤／過期／缺條件的輸出 | 單元 `ReplyFormatter`：每種 verdict × political 的固定 JSON 樣本 |
 | 重啟後恢復 | 整合：放一筆 RUNNING、lease 已過期的 job，啟動掃描 → 完成且只送一次 |
