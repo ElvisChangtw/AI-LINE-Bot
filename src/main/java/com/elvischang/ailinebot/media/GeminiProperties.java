@@ -3,13 +3,14 @@ package com.elvischang.ailinebot.media;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.time.Duration;
+import java.util.List;
 
 // A blank apiKey turns YouTube watching off; the bot then sees only what web search shows of the page.
 @ConfigurationProperties(prefix = "gemini")
 public record GeminiProperties(
         String apiKey,
         String baseUrl,
-        String model,
+        List<String> models,
         Duration maxClip,
         Duration requestTimeout,
         long inputMicroUsdPerMillion,

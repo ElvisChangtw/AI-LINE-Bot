@@ -58,10 +58,13 @@ bot:
 gemini:
   api-key: ${GEMINI_API_KEY:}
   base-url: https://generativelanguage.googleapis.com/v1beta
-  model: gemini-3.8-flash
+  # Tried in order; the next one only when a model is overloaded, retired or rate-limited.
+  models:
+    - gemini-3-flash-preview
+    - gemini-3.8-flash
   max-clip: 10m
-  # Short enough that a stuck video cannot hold one of the two job threads for long.
-  request-timeout: 30s
+  # Free-tier calls measured 15-20s for Shorts and 20-68s for long videos; the job lease (5m) covers two models.
+  request-timeout: 70s
   connect-timeout: 5s
   input-micro-usd-per-million: 750000
   output-micro-usd-per-million: 3750000

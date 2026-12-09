@@ -107,7 +107,7 @@ public class DefaultFactCheckService implements FactCheckService {
         Optional<String> videoId = material != null ? YouTubeLinks.firstVideoId(material) : YouTubeLinks.firstVideoId(userQuestion);
         Optional<String> watched = videoId.flatMap(youTube::summary);
         String text = watched.map(s -> (material == null ? "" : material + "\n\n") + youTube.label() + s)
-                .orElse(videoId.isPresent() && material != null ? material + "\n\n" + UNWATCHED_YOUTUBE : material);
+                .orElse(videoId.isEmpty() ? material : (material == null ? "" : material + "\n\n") + UNWATCHED_YOUTUBE);
         // The watched video counts as opened even though web search never fetched the page; other links still count.
         List<String> links = links(material, userQuestion).stream()
                 .filter(link -> watched.isEmpty() || !YouTubeLinks.videoIdOf(link).equals(videoId))

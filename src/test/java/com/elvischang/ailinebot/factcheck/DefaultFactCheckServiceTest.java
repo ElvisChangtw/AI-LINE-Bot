@@ -308,6 +308,18 @@ class DefaultFactCheckServiceTest extends IntegrationTestSupport {
     }
 
     @Test
+    void anUnwatchedYouTubeLinkInTheQuestionTellsTheModelTheVideoWasNotSeen() {
+        when(youTube.summary("EvU4PxdM0pI")).thenReturn(java.util.Optional.empty());
+        answerWithResult();
+
+        service.verify("Cg1", null, "https://youtu.be/EvU4PxdM0pI 這是真的嗎");
+
+        ArgumentCaptor<FactCheckInput> input = ArgumentCaptor.forClass(FactCheckInput.class);
+        verify(checker).check(input.capture());
+        assertThat(input.getValue().materialText()).isEqualTo(DefaultFactCheckService.UNWATCHED_YOUTUBE);
+    }
+
+    @Test
     void answersAndRequestsForMaterialAreNeverCached() {
         when(checker.check(any())).thenReturn(answer(ReplyMode.ANSWER), answer(ReplyMode.ANSWER),
                 answer(ReplyMode.NEED_MATERIAL), answer(ReplyMode.NEED_MATERIAL));

@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -28,7 +29,7 @@ class GeminiLiveSpikeTest {
         UsageGuard guard = mock(UsageGuard.class);
         when(guard.allows(anyLong())).thenReturn(true);
         GeminiProperties props = new GeminiProperties(key, "https://generativelanguage.googleapis.com/v1beta",
-                "gemini-3.8-flash", Duration.ofMinutes(10), Duration.ofSeconds(30), 750_000, 3_750_000, 8192,
+                List.of("gemini-3-flash-preview", "gemini-3.8-flash"), Duration.ofMinutes(10), Duration.ofSeconds(90), 750_000, 3_750_000, 8192,
                 Duration.ofDays(7), Duration.ofMinutes(30), Duration.ofSeconds(5));
         YouTubeWatcher watcher = new YouTubeWatcher(props, summaries, guard, mock(SpendRepository.class),
                 java.time.Clock.systemUTC());

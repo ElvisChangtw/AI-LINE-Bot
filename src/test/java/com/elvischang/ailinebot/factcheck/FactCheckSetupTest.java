@@ -1,5 +1,6 @@
 package com.elvischang.ailinebot.factcheck;
 
+import com.elvischang.ailinebot.media.GeminiProperties;
 import com.elvischang.ailinebot.support.IntegrationTestSupport;
 import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.Test;
@@ -18,6 +19,9 @@ class FactCheckSetupTest extends IntegrationTestSupport {
     @Autowired
     FactCheckPrompt prompt;
 
+    @Autowired
+    GeminiProperties gemini;
+
     @Test
     void bindsSettings() {
         assertThat(props.model()).isEqualTo("gpt-6-luna");
@@ -27,6 +31,8 @@ class FactCheckSetupTest extends IntegrationTestSupport {
         assertThat(props.baseUrl()).endsWith("/v1");
         assertThat(props.dailyLimitMicroUsd()).isEqualTo(2_000_000L);
         assertThat(props.cacheTtl()).isEqualTo(Duration.ofHours(24));
+        assertThat(gemini.models()).containsExactly("gemini-3-flash-preview", "gemini-3.8-flash");
+        assertThat(gemini.requestTimeout()).isEqualTo(Duration.ofSeconds(70));
     }
 
     @Test

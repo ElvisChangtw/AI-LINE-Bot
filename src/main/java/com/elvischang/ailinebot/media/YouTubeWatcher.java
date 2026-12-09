@@ -18,6 +18,7 @@ import java.time.Clock;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 // Gemini fetches public YouTube videos itself, so neither our server's IP nor a download is involved.
 @Component
@@ -26,9 +27,10 @@ public class YouTubeWatcher {
     private static final Logger log = LoggerFactory.getLogger(YouTubeWatcher.class);
     private static final long MICROS_PER_MILLION_TOKENS = 1_000_000;
     private static final int MAX_SUMMARY_CHARS = 2000;
-    // Low media resolution is about 100 tokens per second of video, which a failed call may still have used.
+    // Low media resolution is about 100 tokens per second of video, which a timed-out call may still have used.
     private static final long LOW_RES_TOKENS_PER_SECOND = 100;
     private static final int FIRST_SERVER_ERROR_STATUS = 500;
+    private static final Set<Integer> MODEL_UNAVAILABLE_STATUSES = Set.of(404, 429);
     private static final String COMPLETE = "STOP";
     static final String INSTRUCTION = """
             這是家人在 LINE 群組轉傳的 YouTube 影片。請用繁體中文整理影片內容，給另一個要查證真假的助手看：
@@ -90,39 +92,51 @@ public class YouTubeWatcher {
         return attempt.summary();
     }
 
-    // An overloaded Gemini says nothing about the video, so it is not remembered as one Gemini cannot watch.
-    private record Attempt(Optional<String> summary, boolean remember) {
+    // Only an answer about the video is remembered; a busy, retired or slow model says nothing about it.
+    private record Attempt(Optional<String> summary, boolean remember, boolean tryNextModel) {
+        static final Attempt UNANSWERED = new Attempt(Optional.empty(), false, false);
+        static final Attempt MODEL_UNAVAILABLE = new Attempt(Optional.empty(), false, true);
+
         static Attempt of(Optional<String> summary) {
-            return new Attempt(summary, true);
+            return new Attempt(summary, true, false);
         }
     }
 
     private Attempt watch(String videoId) {
+        for (String model : props.models()) {
+            Attempt attempt = watch(videoId, model);
+            if (!attempt.tryNextModel()) {
+                return attempt;
+            }
+        }
+        return Attempt.UNANSWERED;
+    }
+
+    private Attempt watch(String videoId, String model) {
         HttpResponse<String> response;
         try {
-            response = http.send(request(videoId), HttpResponse.BodyHandlers.ofString());
+            response = http.send(request(videoId, model), HttpResponse.BodyHandlers.ofString());
         } catch (IOException e) {
             spending.record(clock.millis(), estimatedCostMicroUsd());
-            log.warn("youtube watch failed cause={}", e.getClass().getSimpleName());
-            return Attempt.of(Optional.empty());
+            log.warn("youtube watch failed model={} cause={}", model, e.getClass().getSimpleName());
+            return Attempt.UNANSWERED;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return Attempt.of(Optional.empty());
+            return Attempt.UNANSWERED;
         }
-        if (response.statusCode() / 100 != 2) {
-            boolean serverError = response.statusCode() >= FIRST_SERVER_ERROR_STATUS;
-            if (serverError) {
-                spending.record(clock.millis(), estimatedCostMicroUsd());
-            }
-            log.warn("youtube watch refused status={}", response.statusCode());
-            return new Attempt(Optional.empty(), !serverError);
+        int status = response.statusCode();
+        if (status / 100 != 2) {
+            // An overloaded model turns the call away before watching, so it is not counted against the budget.
+            log.warn("youtube watch refused model={} status={}", model, status);
+            return status >= FIRST_SERVER_ERROR_STATUS || MODEL_UNAVAILABLE_STATUSES.contains(status)
+                    ? Attempt.MODEL_UNAVAILABLE : Attempt.of(Optional.empty());
         }
         try {
             JsonNode root = mapper.readTree(response.body());
-            recordSpend(root.path("usageMetadata"));
+            recordSpend(model, root.path("usageMetadata"));
             return Attempt.of(text(root));
         } catch (IOException e) {
-            log.warn("youtube watch unreadable cause={}", e.getClass().getSimpleName());
+            log.warn("youtube watch unreadable model={} cause={}", model, e.getClass().getSimpleName());
             return Attempt.of(Optional.empty());
         }
     }
@@ -138,7 +152,7 @@ public class YouTubeWatcher {
                 / MICROS_PER_MILLION_TOKENS;
     }
 
-    private HttpRequest request(String videoId) throws IOException {
+    private HttpRequest request(String videoId, String model) throws IOException {
         Map<String, Object> video = Map.of(
                 "fileData", Map.of("fileUri", YouTubeLinks.watchUrl(videoId)),
                 "videoMetadata", Map.of("endOffset", props.maxClip().toSeconds() + "s"));
@@ -147,7 +161,7 @@ public class YouTubeWatcher {
                 "generationConfig", Map.of(
                         "maxOutputTokens", props.maxOutputTokens(),
                         "mediaResolution", "MEDIA_RESOLUTION_LOW"));
-        return HttpRequest.newBuilder(URI.create(props.baseUrl() + "/models/" + props.model() + ":generateContent"))
+        return HttpRequest.newBuilder(URI.create(props.baseUrl() + "/models/" + model + ":generateContent"))
                 .timeout(props.requestTimeout())
                 .header("Content-Type", "application/json")
                 .header("x-goog-api-key", props.apiKey())
@@ -155,12 +169,12 @@ public class YouTubeWatcher {
                 .build();
     }
 
-    private void recordSpend(JsonNode usage) {
+    private void recordSpend(String model, JsonNode usage) {
         long in = usage.path("promptTokenCount").asLong(0);
         long out = usage.path("candidatesTokenCount").asLong(0) + usage.path("thoughtsTokenCount").asLong(0);
         long cost = (in * props.inputMicroUsdPerMillion() + out * props.outputMicroUsdPerMillion()) / MICROS_PER_MILLION_TOKENS;
         spending.record(clock.millis(), cost);
-        log.info("youtube watched inputTokens={} outputTokens={} costMicroUsd={}", in, out, cost);
+        log.info("youtube watched model={} inputTokens={} outputTokens={} costMicroUsd={}", model, in, out, cost);
     }
 
     // A summary cut off by the token limit or a safety block would be cached as if it were the whole video.
