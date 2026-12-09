@@ -64,10 +64,11 @@ gemini:
     - gemini-3.5-flash-lite
     - gemini-3-flash-preview
     - gemini-3.1-flash-lite
-  max-clip: 10m
-  # Calls that succeeded returned within 68s; a late answer is pushed, and two passes stay under bot.job-lease.
-  request-timeout: 75s
-  total-timeout: 150s
+  # A 40-minute video took 52s and 219k input tokens on 3.5-flash-lite (12-10); impersonation videos run that long.
+  max-clip: 40m
+  # A late answer is pushed, and two passes stay under bot.job-lease.
+  request-timeout: 110s
+  total-timeout: 200s
   connect-timeout: 5s
   input-micro-usd-per-million: 750000
   output-micro-usd-per-million: 3750000
@@ -101,4 +102,4 @@ factcheck:
   daily-limit-micro-usd: 2000000
   monthly-limit-micro-usd: 10000000
   cache-ttl: 24h
-  prompt-version: v13
+  prompt-version: v14

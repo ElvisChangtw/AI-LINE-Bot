@@ -22,7 +22,7 @@ public final class BotReplies {
     public static final String QUOTA_EXCEEDED = "今天的額度被大家問光了，我先去充電，明天見 🔋";
     public static final String OUT_OF_CREDIT = "AskBot 沒電了，請叫 Elvis 加值 🔋";
     public static final String HIGH_RISK_NO_SOURCE =
-            "這題我查不到可靠的資料，不敢亂講。健康、用藥問醫師或藥師最安心；補助、法規可以打 1999 問；天氣看中央氣象署 App 最準。";
+            "這題我查不到可靠的資料，不敢亂講。";
     public static final String IMAGE_NOT_READY = "這張圖我還在看，等一分鐘再問我一次喔";
     public static final String DELAYED_PREFIX = "（剛才那題的答案來了）\n";
     private static final int LOOKED_AT_SNIPPET = 12;
